@@ -3,6 +3,7 @@
 # Versionar fuentes HDL, proyectos, documentación y archivos de verificación.
 !*.vhd 
 !*.v
+!*.sv
 !*.xlsx
 !*.xpr
 !*.wcfg
@@ -43,6 +44,7 @@
 # Keep generated Vivado caches out even though extension rules above are broad.
 Guia_TP/CLP_CESE/CLP_CESE.ip_user_files/
 Guia_TP/CLP_CESE/CLP_CESE.sim/
+Guia_TP/MYS_CESE/MYS_CESE.sim/
 LORA_FPGA/.Xil/
 LORA_FPGA/LORA_FPGA.runs/
 LORA_FPGA/LORA_FPGA.sim/
@@ -51,7 +53,9 @@ LORA_FPGA/LORA_FPGA.sim/
 # vive exclusivamente debajo de LORA_FPGA_IPS/ip_repo/.
 LORA_FPGA_IPS/managed_ip_project/
 LORA_FPGA_IPS/edit_*.xpr
+LORA_FPGA_IPS/ip_repo/edit_*.xpr
 LORA_FPGA_IPS/ip_repo/**/example_designs/
+LORA_FPGA_IPS/ip_repo/**/xsim.dir/
 
 # Productos generados por Vivado para el top de integracion.
 LORA_FPGA_IPs_TOP/.Xil/
@@ -61,6 +65,7 @@ LORA_FPGA_IPs_TOP/*.ip_user_files/
 LORA_FPGA_IPs_TOP/*.runs/
 LORA_FPGA_IPs_TOP/*.sim/
 LORA_FPGA_IPs_TOP/*.sdk/
+LORA_FPGA_IPs_TOP/*.tmp/
 
 # Del workspace SDK solo se versionan las aplicaciones de desarrollo.
 # BSP, plataforma, metadata y resultados de compilacion son regenerables.
@@ -76,6 +81,18 @@ LORA_FPGA_IPs_TOP/*.sdk/lora_sx1278_test_app/*
 !LORA_FPGA_IPs_TOP/*.sdk/lora_sx1278_test_app/src/
 LORA_FPGA_IPs_TOP/*.sdk/lora_sx1278_test_app/src/*
 !LORA_FPGA_IPs_TOP/*.sdk/lora_sx1278_test_app/src/helloworld.c
+!LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/
+LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/*
+!LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/src/
+!LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/src/**/
+!LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/src/**/*.c
+!LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/src/**/*.h
+
+# El ejemplo original del SDK se reemplaza por app_main.c. Los archivos de
+# linker y especificacion son regenerados por el SDK junto con el proyecto.
+LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/src/freertos_hello_world.c
+LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/src/lscript.ld
+LORA_FPGA_IPs_TOP/*.sdk/lora_fpga_ip_modem/src/Xilinx.spec
 
 # Dentro de .srcs solamente se conserva el Block Design, los wrappers HDL
 # propios y las restricciones. Estas carpetas son copias regenerables del BD.

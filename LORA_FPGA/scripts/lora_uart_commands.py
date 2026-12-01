@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Envia tramas UART delimitadas al lora_command_fpga_manager."""
+"""Controla por UART el modem LoRa implementado en la FPGA."""
 
 import argparse
 import sys
 import time
 
 try:
-    from serial.serialutil import (
+    from serial import (
         EIGHTBITS,
         PARITY_NONE,
         STOPBITS_ONE,
+        Serial,
         SerialException,
     )
-    from serial.serialwin32 import Serial
+    from serial.tools import list_ports
 except ImportError as error:
     print(
         "No se pudo cargar pyserial. "
-        f"Instalar con: py -3.13 -m pip install --force-reinstall pyserial ({error})",
+        f"Instalar con: py -m pip install --force-reinstall pyserial ({error})",
         file=sys.stderr,
     )
     raise SystemExit(1)
@@ -320,15 +321,17 @@ def send_payload(link: FpgaLink, payload: bytes) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Control UART del SX1278 en FPGA")
+    parser = argparse.ArgumentParser(
+        description="Control UART del modem SX1278 implementado en la FPGA"
+    )
     parser.add_argument("--port", default="COM9", help="puerto serie (default: COM9)")
     parser.add_argument("--baud", type=int, default=115200, help="baudrate")
     parser.add_argument("--timeout", type=float, default=1.0, help="timeout de respuesta")
     parser.add_argument(
         "--command-delay",
         type=float,
-        default=0.500,
-        help="pausa entre comandos en segundos (default: 0.500)",
+        default=0.020,
+        help="pausa entre comandos en segundos (default: 0.020)",
     )
     parser.add_argument(
         "--retries",
@@ -339,6 +342,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-ack", action="store_true", help="no esperar respuestas UART")
 
     commands = parser.add_subparsers(dest="action", required=True)
+
+    commands.add_parser("ports", help="listar los puertos serie disponibles")
 
     config = commands.add_parser("config", help="cargar y aplicar la configuracion")
     config.add_argument("--frf", type=integer, default=0x6C4000, help="FRF de 24 bits")
@@ -365,6 +370,14 @@ def main() -> int:
     link = None
 
     try:
+        if args.action == "ports":
+            ports = list(list_ports.comports())
+            if not ports:
+                print("No se detectaron puertos serie.")
+            for port in ports:
+                print(f"{port.device:<8} {port.description}")
+            return 0
+
         if args.command_delay < 0:
             raise ValueError("command-delay no puede ser negativo")
         if args.retries < 0:

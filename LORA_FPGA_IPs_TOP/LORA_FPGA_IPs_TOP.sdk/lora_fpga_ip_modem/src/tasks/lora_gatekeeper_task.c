@@ -12,6 +12,8 @@
 #include "FreeRTOS.h"
 #include "queue.h"
 #include "task.h"
+#include "xil_printf.h"
+#include "xparameters.h"
 
 #include "app_resources.h"
 #include "lora_gatekeeper_task.h"
@@ -20,6 +22,15 @@
 #include "lora_protocol.h"
 #include "lora_types.h"
 #include "sx1278_service.h"
+
+static void dio0_irq_callback(void *context)
+{
+    BaseType_t higher_priority_task_woken=pdFALSE;
+    TaskHandle_t task_handle=(TaskHandle_t)context;
+
+    vTaskNotifyGiveFromISR(task_handle,&higher_priority_task_woken);
+    portYIELD_FROM_ISR(higher_priority_task_woken);
+}
 
 static void publish_command_response(const lora_request_t *request,
                                      uint8_t status)
@@ -92,7 +103,8 @@ static void handle_idle_request(const lora_request_t *request,
 
                         /*
                          * El ACK confirma que TX_START fue aceptado. La
-                         * finalizacion fisica se procesa luego mediante DIO0,
+                         * finalizacion fisica se procesa luego mediante la
+                         * interrupcion de DIO0,
                          * sin retener la respuesta UART ni provocar reintentos
                          * de una transmision que ya comenzo.
                          */
@@ -174,7 +186,19 @@ void lora_gatekeeper_task(void *parameters)
         return;
     }
 
+    if (lora_gpio_driver_interrupt_init(dio0_irq_callback,
+                                        xTaskGetCurrentTaskHandle())!=0) {
+        xil_printf("ERROR: no se pudo inicializar la IRQ de DIO0\r\n");
+        vTaskDelete(NULL);
+        return;
+    }
+
+    xil_printf("IRQ DIO0 habilitada (GIC ID %lu)\r\n",
+               (unsigned long)XPAR_FABRIC_AXI_LORA_GPIO_CONTRO_0_IRQ_INTR);
+
     while (1) {
+        uint32_t dio0_notifications;
+
         if (xQueueReceive(lora_request_queue,&request,1)==pdPASS) {
             if (state==LORA_GATEKEEPER_IDLE ||
                 (request.command==CMD_CONTROL &&
@@ -190,12 +214,15 @@ void lora_gatekeeper_task(void *parameters)
 
 
 
-        /* DIO0 se consulta por nivel mientras existe una operacion LoRa. El
-         * SX1278 lo mantiene alto hasta que se limpia RegIrqFlags, por lo que
-         * no es necesario consumir el evento retenido por el IP GPIO. */
-        if (state!=LORA_GATEKEEPER_IDLE &&
-            lora_gpio_driver_dio0_status_read()!=0) {
-            process_dio0_level(&state);
+        /* DIO0 solamente se procesa cuando la ISR notifica a esta tarea. La
+         * lectura de nivel valida que la fuente siga activa antes de acceder
+         * a RegIrqFlags del SX1278. */
+        dio0_notifications=ulTaskNotifyTake(pdTRUE,0U);
+        if (dio0_notifications>0U) {
+            if (state!=LORA_GATEKEEPER_IDLE &&
+                lora_gpio_driver_dio0_status_read()!=0) {
+                process_dio0_level(&state);
+            }
         }
     }
 }

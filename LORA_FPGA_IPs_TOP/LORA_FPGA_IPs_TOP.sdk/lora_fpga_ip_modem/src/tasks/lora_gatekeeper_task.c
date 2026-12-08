@@ -11,6 +11,7 @@
 
 #include "FreeRTOS.h"
 #include "queue.h"
+#include "semphr.h"
 #include "task.h"
 #include "xil_printf.h"
 #include "xparameters.h"
@@ -22,13 +23,19 @@
 #include "lora_protocol.h"
 #include "lora_types.h"
 #include "sx1278_service.h"
+#include "status_led_events.h"
+
+static void publish_led_event(status_led_event_t event)
+{
+    (void)xQueueSend(status_led_event_queue,&event,0U);
+}
 
 static void dio0_irq_callback(void *context)
 {
     BaseType_t higher_priority_task_woken=pdFALSE;
-    TaskHandle_t task_handle=(TaskHandle_t)context;
+    SemaphoreHandle_t semaphore=(SemaphoreHandle_t)context;
 
-    vTaskNotifyGiveFromISR(task_handle,&higher_priority_task_woken);
+    (void)xSemaphoreGiveFromISR(semaphore,&higher_priority_task_woken);
     portYIELD_FROM_ISR(higher_priority_task_woken);
 }
 
@@ -144,14 +151,18 @@ static void process_dio0_level(lora_gatekeeper_state_t *state)
 
     switch (*state) {
         case LORA_GATEKEEPER_WAIT_TX_DONE:
-            if (event==SX1278_EVENT_TX_DONE ||
-                event==SX1278_EVENT_ERROR) {
+            if (event==SX1278_EVENT_TX_DONE) {
+                publish_led_event(STATUS_LED_EVENT_TX_DONE);
+                *state=LORA_GATEKEEPER_IDLE;
+            } else if (event==SX1278_EVENT_ERROR) {
+                publish_led_event(STATUS_LED_EVENT_ERROR);
                 *state=LORA_GATEKEEPER_IDLE;
             }
             break;
 
         case LORA_GATEKEEPER_WAIT_RX_DONE:
             if (event==SX1278_EVENT_RX_DONE) {
+                publish_led_event(STATUS_LED_EVENT_RX_DONE);
                 publish_rx_packet(rx_payload,rx_length);
                 /*
                  * El SX1278 permanece en RX_CONTINUOUS. La limpieza de
@@ -160,8 +171,10 @@ static void process_dio0_level(lora_gatekeeper_state_t *state)
                  * conserva este estado para continuar consultando el GPIO.
                  */
             } else if (event==SX1278_EVENT_RX_CRC_ERROR) {
+                publish_led_event(STATUS_LED_EVENT_ERROR);
                 /* RX_CONTINUOUS sigue activo; limpiar la IRQ es suficiente. */
             } else if (event==SX1278_EVENT_ERROR) {
+                publish_led_event(STATUS_LED_EVENT_ERROR);
                 *state=LORA_GATEKEEPER_IDLE;
             }
             break;
@@ -178,16 +191,19 @@ void lora_gatekeeper_task(void *parameters)
     lora_request_t request;
     uint8_t tx_payload[LORA_MAX_PAYLOAD_LENGTH];
     size_t tx_length=0U;
+    QueueSetMemberHandle_t active_event;
 
     (void)parameters;
 
     if (sx1278_service_init()!=0) {
+        publish_led_event(STATUS_LED_EVENT_ERROR);
         vTaskDelete(NULL);
         return;
     }
 
     if (lora_gpio_driver_interrupt_init(dio0_irq_callback,
-                                        xTaskGetCurrentTaskHandle())!=0) {
+                                        dio0_irq_semaphore)!=0) {
+        publish_led_event(STATUS_LED_EVENT_ERROR);
         xil_printf("ERROR: no se pudo inicializar la IRQ de DIO0\r\n");
         vTaskDelete(NULL);
         return;
@@ -197,9 +213,11 @@ void lora_gatekeeper_task(void *parameters)
                (unsigned long)XPAR_FABRIC_AXI_LORA_GPIO_CONTRO_0_IRQ_INTR);
 
     while (1) {
-        uint32_t dio0_notifications;
+        active_event=xQueueSelectFromSet(lora_gatekeeper_event_set,
+                                         portMAX_DELAY);
 
-        if (xQueueReceive(lora_request_queue,&request,1)==pdPASS) {
+        if (active_event==lora_request_queue &&
+            xQueueReceive(lora_request_queue,&request,0U)==pdPASS) {
             if (state==LORA_GATEKEEPER_IDLE ||
                 (request.command==CMD_CONTROL &&
                  request.parameter==CTRL_RESET_PERIPH)) {
@@ -210,15 +228,10 @@ void lora_gatekeeper_task(void *parameters)
             } else {
                 publish_command_response(&request,UART_NACK);
             }
-        }
-
-
-
-        /* DIO0 solamente se procesa cuando la ISR notifica a esta tarea. La
-         * lectura de nivel valida que la fuente siga activa antes de acceder
-         * a RegIrqFlags del SX1278. */
-        dio0_notifications=ulTaskNotifyTake(pdTRUE,0U);
-        if (dio0_notifications>0U) {
+        } else if (active_event==dio0_irq_semaphore &&
+                   xSemaphoreTake(dio0_irq_semaphore,0U)==pdPASS) {
+            /* La ISR despierta al gatekeeper. La lectura de nivel valida que
+             * DIO0 siga activo antes de consultar RegIrqFlags del SX1278. */
             if (state!=LORA_GATEKEEPER_IDLE &&
                 lora_gpio_driver_dio0_status_read()!=0) {
                 process_dio0_level(&state);

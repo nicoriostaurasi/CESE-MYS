@@ -1,7 +1,7 @@
 --Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
 ----------------------------------------------------------------------------------
 --Tool Version: Vivado v.2018.1 (win64) Build 2188600 Wed Apr  4 18:40:38 MDT 2018
---Date        : Wed Dec  2 19:50:51 2026
+--Date        : Wed Dec  2 21:51:49 2026
 --Host        : NicoDesktop running 64-bit major release  (build 9200)
 --Command     : generate_target system_wrapper.bd
 --Design      : system_wrapper
@@ -34,6 +34,7 @@ entity system_wrapper is
     FIXED_IO_ps_clk : inout STD_LOGIC;
     FIXED_IO_ps_porb : inout STD_LOGIC;
     FIXED_IO_ps_srstb : inout STD_LOGIC;
+    gpio_io_o_0 : out STD_LOGIC_VECTOR ( 3 downto 0 );
     spi_miso_i : in STD_LOGIC;
     spi_mosi_o : out STD_LOGIC;
     spi_nss_o : out STD_LOGIC;
@@ -72,7 +73,8 @@ architecture STRUCTURE of system_wrapper is
     spi_nss_o : out STD_LOGIC;
     spi_miso_i : in STD_LOGIC;
     sx1278_reset_o : out STD_LOGIC;
-    sx1278_dio0_i : in STD_LOGIC
+    sx1278_dio0_i : in STD_LOGIC;
+    gpio_io_o_0 : out STD_LOGIC_VECTOR ( 3 downto 0 )
   );
   end component system;
 begin
@@ -99,6 +101,7 @@ system_i: component system
       FIXED_IO_ps_clk => FIXED_IO_ps_clk,
       FIXED_IO_ps_porb => FIXED_IO_ps_porb,
       FIXED_IO_ps_srstb => FIXED_IO_ps_srstb,
+      gpio_io_o_0(3 downto 0) => gpio_io_o_0(3 downto 0),
       spi_miso_i => spi_miso_i,
       spi_mosi_o => spi_mosi_o,
       spi_nss_o => spi_nss_o,

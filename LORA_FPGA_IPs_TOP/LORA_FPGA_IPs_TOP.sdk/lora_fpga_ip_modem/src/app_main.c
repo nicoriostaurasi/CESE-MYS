@@ -12,11 +12,22 @@
 #include "app_config.h"
 #include "app_resources.h"
 #include "lora_gatekeeper_task.h"
+#include "status_led_task.h"
 #include "uart_command_task.h"
 
 static BaseType_t app_tasks_init(void)
 {
     BaseType_t result;
+
+    result=xTaskCreate(status_led_task,
+                       APP_STATUS_LED_TASK_NAME,
+                       APP_STATUS_LED_TASK_STACK,
+                       NULL,
+                       APP_STATUS_LED_TASK_PRIORITY,
+                       NULL);
+    if (result!=pdPASS) {
+        return pdFAIL;
+    }
 
     result=xTaskCreate(lora_gatekeeper_task,
                        APP_LORA_GATEKEEPER_TASK_NAME,

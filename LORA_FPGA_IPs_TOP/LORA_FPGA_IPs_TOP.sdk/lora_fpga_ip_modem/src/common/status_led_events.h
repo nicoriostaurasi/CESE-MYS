@@ -1,0 +1,10 @@
+#ifndef SRC_COMMON_STATUS_LED_EVENTS_H_
+#define SRC_COMMON_STATUS_LED_EVENTS_H_
+
+typedef enum {
+    STATUS_LED_EVENT_TX_DONE = 0,
+    STATUS_LED_EVENT_RX_DONE,
+    STATUS_LED_EVENT_ERROR
+} status_led_event_t;
+
+#endif /* SRC_COMMON_STATUS_LED_EVENTS_H_ */

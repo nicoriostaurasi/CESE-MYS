@@ -107,4 +107,8 @@ LORA_FPGA_IPs_TOP/**/*.srcs/**/bd/**/*_ooc.xdc
 # Temporary PDF sources and pages rendered for visual verification.
 LORA_FPGA/tmp/pdfs/
 
+# Archivos intermedios de compilacion del informe MyS. El PDF entregable se
+# conserva en LORA_FPGA_IPs_TOP/output/pdf/.
+LORA_FPGA_IPs_TOP/doc_mys/build/
+
 LABS/

@@ -1,0 +1,393 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage[table]{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{caption}
+
+\geometry{top=22mm,bottom=23mm,left=23mm,right=23mm}
+\graphicspath{{diagrams/}{evidence/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+
+\definecolor{mysBlue}{HTML}{1557D6}
+\definecolor{mysGreen}{HTML}{2FA77D}
+\definecolor{mysOrange}{HTML}{E99A00}
+\definecolor{lightGray}{HTML}{F3F4F6}
+\definecolor{textGray}{HTML}{374151}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=mysBlue,
+    urlcolor=mysBlue,
+    pdftitle={Sistema LoRa sobre Zynq con IPs AXI},
+    pdfsubject={Trabajo práctico final de Microarquitecturas y Softcores}
+}
+
+\pagestyle{fancy}
+\setlength{\headheight}{14pt}
+\fancyhf{}
+\lhead{Sistema LoRa sobre Zynq}
+\rhead{Microarquitecturas y Softcores}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\captionsetup{font=small,labelfont=bf}
+\newcommand{\module}[1]{\texttt{#1}}
+
+\begin{document}
+
+\pagenumbering{gobble}
+\begin{titlepage}
+    \centering
+    \vspace*{20mm}
+    {\color{mysBlue}\rule{\textwidth}{1.5pt}}\\[14mm]
+    {\Huge\bfseries Sistema LoRa sobre Zynq con IPs AXI\par}
+    \vspace{6mm}
+    {\Large Controlador SPI, GPIO/IRQ y aplicación FreeRTOS para SX1278\par}
+    \vspace{14mm}
+    {\color{mysBlue}\rule{\textwidth}{1.5pt}}
+
+    \vfill
+    {\Large Microarquitecturas y Softcores\par}
+    \vspace{4mm}
+    {\large Trabajo práctico final\par}
+    \vspace{18mm}
+    {\large Plataforma: Zybo Zynq-7000 (XC7Z010)\par}
+    {\large Procesador: ARM Cortex-A9\par}
+    {\large Periférico: transceptor LoRa SX1278\par}
+    \vspace{18mm}
+    {\large Ing. Nicolás Gabriel Rios Taurasi\par}
+    \vspace{5mm}
+    {\large 2026\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+\pagenumbering{arabic}
+
+\section{Introducción}
+
+El trabajo implementa un subsistema de comunicación LoRa sobre una plataforma
+Zynq-7000. El procesador ARM Cortex-A9 ejecuta una aplicación en C basada en
+FreeRTOS y accede, mediante AXI4-Lite, a dos IP cores desarrollados para la
+lógica programable: un controlador SPI y un controlador de las señales GPIO e
+interrupción del transceptor SX1278.
+
+La solución forma parte del proyecto final de carrera y permite configurar el
+radio, transmitir payloads y recibir paquetes mediante una interfaz UART de
+alto nivel. La UART utilizada pertenece al Processing System (PS); por lo
+tanto, la lógica programable (PL) se concentra en las funciones que requieren
+temporización determinística y acceso directo a los pines del transceptor.
+
+\subsection{Objetivos}
+
+\begin{itemize}
+    \item Diseñar IP cores AXI4-Lite reutilizables en VHDL/Verilog.
+    \item Implementar la conectividad entre el Cortex-A9 y la PL.
+    \item Desarrollar una aplicación C/FreeRTOS para operar el SX1278.
+    \item Simular los componentes y los IPs completos.
+    \item Sintetizar, implementar y generar el bitstream de la FPGA.
+    \item Validar el funcionamiento sobre hardware real.
+\end{itemize}
+
+\subsection{Correspondencia con el enunciado}
+
+\begin{table}[H]
+    \centering
+    \caption{Trazabilidad de los requerimientos principales.}
+    \rowcolors{2}{lightGray}{white}
+    \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.32\textwidth}X}
+        \toprule
+        \textbf{Requerimiento} & \textbf{Implementación} \\
+        \midrule
+        Bloque digital HDL & IP AXI SPI Controller e IP AXI LoRa GPIO Controller. \\
+        Conectividad PS--PL & AXI4-Lite desde el puerto maestro del Processing System. \\
+        Simulación de componentes & Testbenches lógicos y testbenches AXI para ambos IPs. \\
+        Síntesis e implementación & Diseño implementado para XC7Z010 y bitstream generado. \\
+        Aplicación C & Aplicación FreeRTOS con drivers, servicios y tareas. \\
+        Validación física & Pruebas con SX1278, nodo ESP32 LoRa y analizador lógico. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Arquitectura del sistema}
+
+La Figura~\ref{fig:arquitectura} resume la partición entre software y hardware.
+El PS recibe comandos desde la PC por UART, ejecuta la aplicación FreeRTOS y
+accede a los periféricos de la PL mediante AXI. El controlador SPI genera las
+señales físicas del bus, mientras que el controlador GPIO administra
+\module{RESET}, sincroniza \module{DIO0} y genera la interrupción hacia el GIC
+del Cortex-A9. Un AXI GPIO estándar controla los LED de estado de la placa.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.48\textheight,keepaspectratio]{arquitectura_ps_pl.png}
+    \caption{Arquitectura PS--PL del sistema LoRa implementado sobre Zynq.}
+    \label{fig:arquitectura}
+\end{figure}
+
+La Figura~\ref{fig:block-design-vivado} presenta la implementación del sistema
+en el Block Design de Vivado. El puerto maestro \module{M\_AXI\_GP0} del
+Processing System accede a los periféricos mediante el interconector AXI. Se
+observan los IPs personalizados de SPI y GPIO/IRQ, el AXI GPIO utilizado para
+los LED y la conexión de la interrupción del SX1278 hacia
+\module{IRQ\_F2P[0:0]}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.67\textheight,keepaspectratio]{block_design_vivado.png}
+    \caption{Block Design de Vivado correspondiente al sistema implementado en la FPGA.}
+    \label{fig:block-design-vivado}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \caption{Responsabilidades de los bloques principales.}
+    \rowcolors{2}{lightGray}{white}
+    \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.29\textwidth}X}
+        \toprule
+        \textbf{Bloque} & \textbf{Responsabilidad} \\
+        \midrule
+        Cortex-A9 / FreeRTOS & Protocolo UART, configuración del SX1278, secuencias TX/RX y coordinación de tareas. \\
+        AXI SPI Controller & Buffer de bytes, secuenciación de tramas y generación de SCLK, MOSI, MISO y NSS. \\
+        AXI LoRa GPIO Controller & Control de RESET, lectura sincronizada de DIO0 y generación de IRQ. \\
+        AXI GPIO LEDs & Indicación de heartbeat, transmisión, recepción y error. \\
+        SX1278 & Modulación LoRa y comunicación por radiofrecuencia. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{IP AXI SPI Controller}
+
+El IP SPI es un periférico esclavo AXI4-Lite de 32 bits. El software escribe
+los bytes de una trama en el registro de transmisión y luego solicita el
+inicio. El núcleo HDL conserva \module{NSS} activo durante la transferencia,
+genera \module{SCLK}, desplaza \module{MOSI} y captura \module{MISO}. El estado
+\module{DONE} se mantiene latcheado para que no se pierda durante el polling
+del procesador.
+
+\begin{table}[H]
+    \centering
+    \caption{Mapa de registros del IP SPI.}
+    \rowcolors{2}{lightGray}{white}
+    \begin{tabularx}{\textwidth}{>{\ttfamily}p{0.16\textwidth}>{\ttfamily}p{0.25\textwidth}X}
+        \toprule
+        \textbf{Offset} & \textbf{Registro} & \textbf{Descripción} \\
+        \midrule
+        0x00 & CONTROL & Inicio de transferencia y limpieza de DONE. \\
+        0x04 & STATUS & Estado BUSY, DONE y RX\_EMPTY. \\
+        0x08 & TX\_DATA & Escritura de un byte en el buffer de transmisión. \\
+        0x0C & RX\_DATA & Lectura de un byte recibido. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+La lógica se divide en el adaptador AXI, la memoria de transmisión/recepción,
+el controlador de trama y el driver de pines. Esta separación permite probar
+la lógica SPI de manera independiente del bus AXI.
+
+\section{IP AXI LoRa GPIO Controller}
+
+El segundo IP personalizado administra las señales auxiliares del SX1278. La
+salida \module{RESET} permite reiniciar el transceptor desde software. La
+entrada \module{DIO0} se sincroniza al reloj AXI para evitar metastabilidad y
+su estado puede consultarse mediante un registro mapeado en memoria.
+
+Además, el IP genera una interrupción hacia el GIC del Zynq. DIO0 indica los
+eventos \module{TxDone} y \module{RxDone}; la ISR se limita a liberar un
+semáforo de FreeRTOS. La tarea gatekeeper, en contexto de tarea, lee
+\module{RegIrqFlags} por SPI, determina la causa y limpia el evento. De esta
+forma no se realizan accesos AXI/SPI complejos dentro de la ISR.
+
+\section{Aplicación C y FreeRTOS}
+
+La aplicación está organizada en tareas, servicios y drivers. La Figura
+\ref{fig:freertos} muestra el flujo principal. La tarea UART decodifica los
+comandos recibidos y envía solicitudes tipadas a una cola. La tarea gatekeeper
+es la única propietaria del SPI, evitando accesos concurrentes al radio. Una
+tarea independiente controla los LED de estado.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.46\textheight,keepaspectratio]{arquitectura_freertos.png}
+    \caption{Organización de la aplicación FreeRTOS y mecanismos de comunicación.}
+    \label{fig:freertos}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \caption{Tareas principales de la aplicación.}
+    \rowcolors{2}{lightGray}{white}
+    \begin{tabularx}{\textwidth}{>{\ttfamily\raggedright\arraybackslash}p{0.32\textwidth}X}
+        \toprule
+        \textbf{Tarea} & \textbf{Función} \\
+        \midrule
+        uart\_command\_task & Recepción UART, parsing, validación y respuesta ACK/NACK. \\
+        lora\_gatekeeper\_task & Configuración, TX, RX y atención de los eventos DIO0. \\
+        status\_led\_task & Heartbeat y señalización visual de TX, RX y error. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+El protocolo conserva los comandos de CONFIG, TX y RX utilizados durante el
+desarrollo previo. Sin embargo, su implementación actual reside en software y
+puede evolucionar sin modificar la lógica programable.
+
+\section{Simulación y verificación}
+
+La verificación se realizó en dos niveles para cada IP. Los testbenches lógicos
+comprueban los núcleos independientes del bus, mientras que los testbenches AXI
+ejercitan el periférico empaquetado mediante accesos de lectura y escritura.
+
+\begin{table}[H]
+    \centering
+    \caption{Testbenches implementados.}
+    \rowcolors{2}{lightGray}{white}
+    \begin{tabularx}{\textwidth}{>{\ttfamily\raggedright\arraybackslash}p{0.43\textwidth}X}
+        \toprule
+        \textbf{Archivo} & \textbf{Prueba principal} \\
+        \midrule
+        spi\_frame\_controller\_tb.vhd & Temporización, carga de bytes, NSS, SCLK y captura MISO. \\
+        axi\_spi\_ip\_tb.v & Escrituras AXI4-Lite y transferencia resultante sobre los pines SPI. \\
+        sx1278\_gpio\_controller\_tb.vhd & RESET, sincronización y estado de DIO0. \\
+        axi\_lora\_gpio\_ip\_tb.v & Lectura AXI del nivel de DIO0 y generación de interrupción. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+La Figura~\ref{fig:sim-spi} corresponde al testbench del IP SPI completo. En
+el comienzo se observan los pulsos de los canales de escritura AXI y, a
+continuación, la activación de \module{NSS} y la transferencia serial. La
+señal \module{SCLK} conmuta únicamente mientras la trama está activa.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.49\textheight,keepaspectratio]{simulacion_axi_spi.png}
+    \caption{Simulación del IP AXI SPI Controller en Vivado.}
+    \label{fig:sim-spi}
+\end{figure}
+
+\section{Síntesis e implementación}
+
+El diseño se sintetizó e implementó para la FPGA XC7Z010CLG400-1. El reloj de
+la PL utilizado por AXI y los IPs personalizados es de 100 MHz, correspondiente
+a un período de 10 ns. El flujo de Vivado completó placement, ruteo y generación
+del archivo \module{system\_wrapper.bit}.
+
+\subsection{Utilización de recursos}
+
+\begin{table}[H]
+    \centering
+    \caption{Utilización posterior a placement.}
+    \rowcolors{2}{lightGray}{white}
+    \begin{tabular}{lrrr}
+        \toprule
+        \textbf{Recurso} & \textbf{Utilizado} & \textbf{Disponible} & \textbf{Utilización} \\
+        \midrule
+        Slice LUTs & 1,234 & 17,600 & 7,01\% \\
+        Slice Registers & 2,134 & 35,200 & 6,06\% \\
+        Slices & 738 & 4,400 & 16,77\% \\
+        Block RAM Tile & 0 & 60 & 0,00\% \\
+        DSPs & 0 & 80 & 0,00\% \\
+        Bonded IOB & 10 & 100 & 10,00\% \\
+        BUFGCTRL & 1 & 32 & 3,13\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Resultado temporal}
+
+\begin{table}[H]
+    \centering
+    \caption{Resumen temporal posterior al ruteo.}
+    \rowcolors{2}{lightGray}{white}
+    \begin{tabular}{lr}
+        \toprule
+        \textbf{Parámetro} & \textbf{Resultado} \\
+        \midrule
+        Frecuencia del reloj & 100 MHz \\
+        Período & 10,000 ns \\
+        WNS & +2,198 ns \\
+        TNS & 0,000 ns \\
+        WHS & +0,008 ns \\
+        THS & 0,000 ns \\
+        Endpoints con falla & 0 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Los valores positivos de WNS y WHS, junto con TNS y THS iguales a cero,
+indican que el diseño cumple las restricciones temporales definidas para el
+reloj de 100 MHz.
+
+\section{Validación sobre hardware}
+
+La FPGA se conectó a un módulo SX1278 real. Como segundo nodo se utilizó un
+ESP32 con radio LoRa y la actividad de las señales digitales se observó con un
+analizador lógico. La Figura~\ref{fig:rx-payload-hw} muestra la atención de una
+recepción, el evento \module{RxDone} indicado mediante DIO0 y las transacciones
+SPI utilizadas para recuperar el payload ``HOLA MODEM LORA'' desde el SX1278.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth,height=0.63\textheight,keepaspectratio]{captura_tx_hola_modem.png}
+    \caption{Transacciones SPI y evento DIO0 durante la recepción de un paquete LoRa.}
+    \label{fig:rx-payload-hw}
+\end{figure}
+
+La Figura~\ref{fig:dio0-hw} presenta una captura de mayor duración. El
+analizador decodifica las transferencias SPI bidireccionales y permite
+correlacionar la actividad del bus con el cambio de nivel de DIO0.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.54\textheight,keepaspectratio]{captura_config_dio0.png}
+    \caption{Accesos de configuración SPI y señal DIO0 observados en hardware.}
+    \label{fig:dio0-hw}
+\end{figure}
+
+La validación confirma la comunicación PS--PL, la generación física del bus
+SPI y la atención del evento DIO0.
+
+\section{Entregables}
+
+\begin{table}[H]
+    \centering
+    \caption{Elementos preparados para la entrega final.}
+    \rowcolors{2}{lightGray}{white}
+    \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.28\textwidth}X}
+        \toprule
+        \textbf{Entregable} & \textbf{Contenido} \\
+        \midrule
+        Documento PDF & Arquitectura, descripción de los IPs, simulación, recursos, timing y validación física. \\
+        Código HDL & Fuentes VHDL/Verilog y testbenches de los IPs personalizados, sin archivos generados por Vivado. \\
+        Código C & Aplicación FreeRTOS, tareas, servicios y drivers para los periféricos AXI. \\
+        Presentación & Resumen de arquitectura, implementación y resultados para la exposición de 10 minutos. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Conclusiones}
+
+\begin{itemize}
+    \item La arquitectura PS--PL permitió distribuir responsabilidades: el Cortex-A9 ejecuta la aplicación FreeRTOS y el control de alto nivel, mientras los IPs AXI implementan las interfaces SPI, GPIO e interrupción del SX1278.
+    \item La separación en IPs reutilizables simplificó la integración, la simulación independiente y las pruebas desde diferentes aplicaciones de firmware.
+    \item El sistema completo fue sintetizado, implementado y validado sobre hardware real, verificando las transacciones SPI, la transmisión LoRa y la atención de eventos mediante DIO0.
+\end{itemize}
+
+Como trabajo futuro pueden incorporarse transferencias por interrupción o DMA
+para reducir el polling del IP SPI, ampliar los buffers y agregar pruebas
+automatizadas del protocolo completo entre ambos nodos LoRa.
+
+\end{document}
